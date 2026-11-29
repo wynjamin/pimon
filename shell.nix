@@ -2,5 +2,6 @@
 pkgs.mkShell {
   packages = with pkgs; [
     zig
+    python3
   ];
 }

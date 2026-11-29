@@ -3,6 +3,7 @@ const Io = std.Io;
 const win = std.os.windows;
 const win_extern = @import("win_extern.zig");
 const module_utils = @import("module_utils.zig");
+const hooks = @import("hook/hooks.zig");
 const mh = @import("minhook");
 
 pub const std_options: std.Options = .{
@@ -15,7 +16,7 @@ pub const std_options: std.Options = .{
         ) void {
             const alloc = std.heap.page_allocator;
             const formatted = alloc.printSentinel(
-                "{s}({t}): " ++ format,
+                "[pimon] {s}({t}): " ++ format,
                 .{
                     level.asText(),
                     scope,
@@ -36,11 +37,10 @@ fn init() !void {
 
     const exe_path = try module_utils.getExePath(alloc);
     defer alloc.free(exe_path);
+    std.log.debug("Exe name: {s}", .{exe_path});
     if (!std.mem.endsWith(u8, exe_path, "Borderlands2.exe")) return;
 
-    if (mh.MH_Initialize() != mh.MH_OK) return error.MinhookInitFailed;
-
-    std.log.info("Hello from {s}", .{exe_path});
+    try hooks.init();
 }
 
 pub export fn DllMain(hmod: win.HMODULE, fdw_reason: win.DWORD, lp: win.LPVOID) callconv(.winapi) win.BOOL {
@@ -50,7 +50,13 @@ pub export fn DllMain(hmod: win.HMODULE, fdw_reason: win.DWORD, lp: win.LPVOID) 
         win_extern.DLL_PROCESS_ATTACH => {
             _ = win_extern.DisableThreadLibraryCalls(hmod);
 
-            _ = std.Thread.spawn(.{}, init, .{}) catch |err| {
+            _ = std.Thread.spawn(.{}, struct {
+                fn tryInit() void {
+                    init() catch |err| {
+                        std.log.err("Runtime error: {}", .{err});
+                    };
+                }
+            }.tryInit, .{}) catch |err| {
                 std.log.err("Failed to spawn init thread: {}", .{err});
             };
         },
